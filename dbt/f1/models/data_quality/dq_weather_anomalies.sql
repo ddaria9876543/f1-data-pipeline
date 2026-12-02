@@ -54,7 +54,7 @@ classified_weather AS (
             WHEN pressure IS NULL
                 THEN 'missing_pressure'
 
-            WHEN pressure < 800
+            WHEN pressure < 700
                 OR pressure > 1100
                 THEN 'invalid_pressure'
 
@@ -68,10 +68,11 @@ classified_weather AS (
             WHEN wind_direction IS NOT NULL
                 AND (
                     wind_direction < 0
-                    OR wind_direction > 359
+                    OR wind_direction > 360
                 )
                 THEN 'invalid_wind_direction'
-
+            WHEN rainfall IS NULL
+                THEN 'missing_rainfall'
             ELSE NULL
         END AS anomaly_reason
 

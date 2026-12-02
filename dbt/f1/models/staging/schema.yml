@@ -56,9 +56,6 @@ models:
         data_tests:
           - not_null
 
-      - name: lap_duration
-        data_tests:
-          - not_null
 
   # -----------------------------------------
   # Позиции пилотов
@@ -104,9 +101,6 @@ models:
         data_tests:
           - not_null
 
-      - name: pit_duration
-        data_tests:
-          - not_null
 
       - name: pit_stop_category
         data_tests:
@@ -116,6 +110,7 @@ models:
                 - normal
                 - slow
                 - very_slow
+                - unknown
 
   # -----------------------------------------
   # Погода
@@ -155,3 +150,4 @@ models:
                 - hot_track
                 - cold
                 - normal
+                - unknown

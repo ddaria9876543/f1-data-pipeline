@@ -4,8 +4,8 @@ sources:
   - name: f1_raw
     description: "Сырые данные F1 из OpenF1 API"
 
-    database: "{{ 'f1_raw' if target.type == 'postgres' else 'f1_analytics' }}"
-    schema: "{{ 'public' if target.type == 'postgres' else 'f1_analytics' }}"
+    database: f1_raw
+    schema: public
 
     tables:
       - name: sessions

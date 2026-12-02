@@ -1,5 +1,6 @@
--- stg_sessions.sql
--- Чистим и типизируем сессии
+-- Подготовка данных о сессиях
+
+{{ config(materialized='view') }}
 
 SELECT
     session_key,
@@ -12,5 +13,5 @@ SELECT
     country_code,
     circuit_short_name,
     year
+
 FROM {{ source('f1_raw', 'sessions') }}
-WHERE session_key IS NOT NULL

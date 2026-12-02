@@ -22,7 +22,7 @@ import loader
 logger = logging.getLogger(__name__)
 
 # Настройки
-HISTORY_YEARS = [2023, 2024, 2025]
+START_YEAR = 2023
 LOOKBACK_DAYS = 14
 
 
@@ -100,15 +100,19 @@ def load_sessions_task(**context):
                 "Backfill разрешён только при ручном запуске"
             )
 
-        years = config.get("years", HISTORY_YEARS)
+        current_year = datetime.now(timezone.utc).year
 
+        years = config.get(
+            "years",
+            list(range(START_YEAR, current_year + 1)),
+        )
         if (
             not isinstance(years, list)
             or not years
             or any(
                 type(year) is not int
-                or year < 2023
-                or year > datetime.now(timezone.utc).year
+                or year < START_YEAR
+                or year > current_year
                 for year in years
             )
         ):
@@ -117,25 +121,9 @@ def load_sessions_task(**context):
             )
 
         logger.info("Историческая загрузка: %s", years)
+        now = datetime.now(timezone.utc)
 
         for year in sorted(set(years)):
-            sessions = extractor.get_sessions(year)
-            all_sessions.extend(sessions)
-
-    else:
-        # Регулярная загрузка
-        now = datetime.now(timezone.utc)
-        window_start = now - timedelta(days=LOOKBACK_DAYS)
-
-        logger.info(
-            "Инкрементальная загрузка: %s — %s",
-            window_start,
-            now,
-        )
-
-        years = range(window_start.year, now.year + 1)
-
-        for year in years:
             sessions = extractor.get_sessions(year)
 
             for session in sessions:
@@ -143,11 +131,44 @@ def load_sessions_task(**context):
                     session.get("date_end")
                 )
 
-                # Обрабатываем только завершённые сессии
-                if (
-                    date_end is not None
-                    and window_start <= date_end <= now
-                ):
+                if date_end is not None and date_end <= now:
+                    all_sessions.append(session)
+
+    else:
+        # Регулярная загрузка
+        now = datetime.now(timezone.utc)
+        window_start = now - timedelta(days=LOOKBACK_DAYS)
+
+        existing_keys = loader.get_existing_session_keys()
+
+        logger.info(
+            "В PostgreSQL уже сохранено %s сессий",
+            len(existing_keys),
+        )
+
+        for year in range(START_YEAR, now.year + 1):
+            sessions = extractor.get_sessions(year)
+
+            for session in sessions:
+                session_key = session.get("session_key")
+                date_end = parse_datetime(
+                    session.get("date_end")
+                )
+
+                if session_key is None:
+                    logger.warning(
+                        "Получена сессия без session_key"
+                    )
+                    continue
+
+                # Исключаем незавершённые сессии.
+                if date_end is None or date_end > now:
+                    continue
+
+                is_new = session_key not in existing_keys
+                is_recent = date_end >= window_start
+
+                if is_new or is_recent:
                     all_sessions.append(session)
 
     # Убираем возможные дубликаты сессий

@@ -1,8 +1,37 @@
 version: 2
 
 models:
+  - name: mart_driver_performance
+    description: "Статистика пилотов по сезонам и командам"
+
+    columns:
+      - name: year
+        data_tests:
+          - not_null
+
+      - name: driver_number
+        data_tests:
+          - not_null
+
+      - name: full_name
+        data_tests:
+          - not_null
+
+      - name: team_name
+        data_tests:
+          - not_null
+
+      - name: races
+        data_tests:
+          - not_null
+
+      - name: avg_finish
+        data_tests:
+          - not_null
+
+
   - name: mart_fastest_laps
-    description: "Витрина лучших кругов пилотов по сезонам и этапам"
+    description: "Витрина лучших кругов пилотов по сезонам и трассам"
 
     columns:
       - name: year
@@ -21,9 +50,13 @@ models:
         data_tests:
           - not_null
 
+      - name: rank_on_circuit
+        data_tests:
+          - not_null
+
 
   - name: mart_pit_stop_impact
-    description: "Витрина анализа пит-стопов и итоговой позиции пилотов"
+    description: "Анализ посещений пит-лейна и последних позиций пилотов"
 
     columns:
       - name: year
@@ -46,6 +79,35 @@ models:
         data_tests:
           - not_null
 
+      - name: final_position
+        data_tests:
+          - not_null
+
+
+  - name: mart_race_summary
+    description: "Сводная статистика гонок"
+
+    columns:
+      - name: session_key
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              to: ref('stg_sessions')
+              field: session_key
+
+      - name: year
+        data_tests:
+          - not_null
+
+      - name: circuit_short_name
+        data_tests:
+          - not_null
+
+      - name: winner_name
+        data_tests:
+          - not_null
+
 
   - name: mart_team_comparison
     description: "Витрина сравнения команд по сезонам"
@@ -64,5 +126,30 @@ models:
           - not_null
 
       - name: avg_position
+        data_tests:
+          - not_null
+
+
+  - name: mart_weather_analysis
+    description: "Погодные условия во время гонок"
+
+    columns:
+      - name: year
+        data_tests:
+          - not_null
+
+      - name: circuit_short_name
+        data_tests:
+          - not_null
+
+      - name: avg_air_temperature
+        data_tests:
+          - not_null
+
+      - name: avg_track_temperature
+        data_tests:
+          - not_null
+
+      - name: weather_measurements
         data_tests:
           - not_null

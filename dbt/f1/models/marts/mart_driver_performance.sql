@@ -1,9 +1,6 @@
--- mart_driver_performance.sql
 -- Витрина: результаты пилотов по сезонам и командам
 
-{{ config(
-    materialized='table'
-) }}
+{{ config(materialized='table') }}
 
 WITH race_sessions AS (
 
@@ -16,36 +13,6 @@ WITH race_sessions AS (
 
 ),
 
-ranked_positions AS (
-
-    SELECT
-        session_key,
-        driver_number,
-        position,
-
-        ROW_NUMBER() OVER (
-            PARTITION BY
-                session_key,
-                driver_number
-            ORDER BY
-                position_timestamp DESC
-        ) AS position_rank
-
-    FROM {{ ref('stg_positions') }}
-
-),
-
-final_positions AS (
-
-    SELECT
-        session_key,
-        driver_number,
-        position AS final_position
-    FROM ranked_positions
-    WHERE position_rank = 1
-
-),
-
 driver_lap_statistics AS (
 
     SELECT
@@ -53,7 +20,13 @@ driver_lap_statistics AS (
         driver_number,
         AVG(lap_duration) AS avg_lap_sec,
         MIN(lap_duration) AS best_lap_sec
+
     FROM {{ ref('stg_laps') }}
+
+    WHERE lap_duration > 0
+      AND lap_duration < 300
+      AND is_pit_out_lap IS FALSE
+
     GROUP BY
         session_key,
         driver_number
@@ -75,7 +48,7 @@ driver_race_results AS (
 
     FROM race_sessions AS rs
 
-    INNER JOIN final_positions AS fp
+    INNER JOIN {{ ref('int_race_final_positions') }} AS fp
         ON rs.session_key = fp.session_key
 
     INNER JOIN {{ ref('stg_drivers') }} AS d
@@ -97,10 +70,7 @@ SELECT
 
     COUNT(DISTINCT session_key) AS races,
 
-    ROUND(
-        AVG(final_position)::numeric,
-        2
-    ) AS avg_finish,
+    ROUND(AVG(final_position)::numeric, 2) AS avg_finish,
 
     COUNT(*) FILTER (
         WHERE final_position = 1
@@ -114,15 +84,9 @@ SELECT
         WHERE final_position <= 10
     ) AS points_finishes,
 
-    ROUND(
-        AVG(avg_lap_sec)::numeric,
-        3
-    ) AS avg_lap_time,
+    ROUND(AVG(avg_lap_sec)::numeric, 3) AS avg_lap_time,
 
-    ROUND(
-        MIN(best_lap_sec)::numeric,
-        3
-    ) AS best_lap
+    ROUND(MIN(best_lap_sec)::numeric, 3) AS best_lap
 
 FROM driver_race_results
 

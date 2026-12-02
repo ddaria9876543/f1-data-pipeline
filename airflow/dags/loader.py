@@ -51,9 +51,19 @@ def get_connection():
         connect_timeout=10,
     )
 
+def get_existing_session_keys() -> set[int]:
+    """Возвращает идентификаторы сохранённых сессий."""
 
-def validate_records(records, name):
-    """Проверяет формат данных перед загрузкой."""
+    with closing(get_connection()) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT session_key FROM sessions"
+            )
+
+            return {row[0] for row in cursor.fetchall()}
+
+def validate_records(records, name, session_key=None):
+    """Проверяет формат и принадлежность данных сессии."""
 
     if not isinstance(records, list):
         raise TypeError(
@@ -67,6 +77,15 @@ def validate_records(records, name):
                 f"{name}: запись {index} "
                 "не является словарём"
             )
+
+        if session_key is not None:
+            if record.get("session_key") != session_key:
+                raise ValueError(
+                    f"{name}: запись {index} содержит "
+                    f"session_key={record.get('session_key')}, "
+                    f"ожидался {session_key}"
+                )
+
 
 
 def execute_batch(cursor, query, rows):
@@ -309,7 +328,19 @@ def replace_session_data(
         raise ValueError(
             f"Недопустимая таблица или набор полей: {table_name}"
         )
+    # Удаляем полностью идентичные записи.
+    original_count = len(rows)
+    rows = list(dict.fromkeys(rows))
 
+    duplicates_count = original_count - len(rows)
+
+    if duplicates_count > 0:
+        logger.warning(
+            "%s: удалено %s дубликатов для сессии %s",
+            table_name,
+            duplicates_count,
+            session_key,
+        )
     column_names = ", ".join(columns)
 
     insert_query = f"""
@@ -322,9 +353,33 @@ def replace_session_data(
         WHERE session_key = %s;
     """
 
+
     with closing(get_connection()) as conn:
         with conn:
             with conn.cursor() as cursor:
+
+                # Проверяем количество существующих записей.
+                cursor.execute(
+                    f"""
+                    SELECT COUNT(*)
+                    FROM {table_name}
+                    WHERE session_key = %s;
+                    """,
+                    (session_key,)
+                )
+
+                existing_count = cursor.fetchone()[0]
+                new_count = len(rows)
+
+                # Защита от неполного ответа API.
+                if new_count < existing_count:
+                    raise ValueError(
+                        f"{table_name}: сессия {session_key}. "
+                        f"Получено {new_count} записей, "
+                        f"в базе находится {existing_count}. "
+                        "Обновление отменено."
+                    )
+
                 cursor.execute(
                     delete_query,
                     (session_key,)
@@ -353,7 +408,7 @@ def replace_session_data(
 def insert_laps(laps: list, session_key: int) -> int:
     """Заменяет данные о кругах выбранной сессии."""
 
-    validate_records(laps, "laps")
+    validate_records(laps, "laps", session_key)
 
     rows = [
         (
@@ -406,7 +461,7 @@ def insert_pit_stops(
 ) -> int:
     """Заменяет данные о пит-стопах."""
 
-    validate_records(pit_stops, "pit_stops")
+    validate_records(pit_stops, "pit_stops", session_key)
 
     rows = [
         (
@@ -438,14 +493,28 @@ def insert_pit_stops(
 # --------------------------------------------------
 # 5. Погода
 # --------------------------------------------------
+def parse_rainfall(value):
+    """Преобразует признак осадков в boolean."""
 
+    if value is None:
+        return None
+
+    if value in (0, "0"):
+        return False
+
+    if value in (1, "1"):
+        return True
+
+    raise ValueError(
+        f"Некорректное значение rainfall: {value!r}"
+    )
 def insert_weather(
     weather: list,
     session_key: int
 ) -> int:
     """Заменяет погодные данные сессии."""
 
-    validate_records(weather, "weather")
+    validate_records(weather, "weather", session_key)
 
     rows = [
         (
@@ -457,11 +526,7 @@ def insert_weather(
             w.get("pressure"),
             w.get("wind_speed"),
             w.get("wind_direction"),
-            (
-                bool(w.get("rainfall"))
-                if w.get("rainfall") is not None
-                else None
-            ),
+            parse_rainfall(w.get("rainfall")),
         )
         for w in weather
     ]
@@ -496,7 +561,7 @@ def insert_positions(
 ) -> int:
     """Заменяет данные о позициях пилотов."""
 
-    validate_records(positions, "positions")
+    validate_records(positions, "positions", session_key)
 
     rows = [
         (

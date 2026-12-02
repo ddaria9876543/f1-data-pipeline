@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- 2. Пилоты
+-- 2. Пилоты
 CREATE TABLE IF NOT EXISTS drivers (
     driver_number       INTEGER,
     session_key         INTEGER,
@@ -33,15 +34,21 @@ CREATE TABLE IF NOT EXISTS drivers (
     country_code        VARCHAR(10),
     headshot_url        TEXT,
     created_at          TIMESTAMP DEFAULT NOW(),
-    PRIMARY KEY (driver_number, session_key)
+
+    PRIMARY KEY (driver_number, session_key),
+
+    CONSTRAINT fk_drivers_session
+        FOREIGN KEY (session_key)
+        REFERENCES sessions(session_key)
 );
+-- 3. Времена кругов
 
 -- 3. Времена кругов
 CREATE TABLE IF NOT EXISTS laps (
     id                  SERIAL PRIMARY KEY,
-    session_key         INTEGER,
-    driver_number       INTEGER,
-    lap_number          INTEGER,
+    session_key         INTEGER NOT NULL,
+    driver_number       INTEGER NOT NULL,
+    lap_number          INTEGER NOT NULL,
     lap_duration        FLOAT,
     duration_sector_1   FLOAT,
     duration_sector_2   FLOAT,
@@ -51,8 +58,16 @@ CREATE TABLE IF NOT EXISTS laps (
     st_speed            FLOAT,
     is_pit_out_lap      BOOLEAN,
     date_start          TIMESTAMP,
-    created_at          TIMESTAMP DEFAULT NOW()
+    created_at          TIMESTAMP DEFAULT NOW(),
+
+    CONSTRAINT uq_laps_session_driver_lap
+        UNIQUE (session_key, driver_number, lap_number),
+
+    CONSTRAINT fk_laps_session
+        FOREIGN KEY (session_key)
+        REFERENCES sessions(session_key)
 );
+
 
 CREATE INDEX IF NOT EXISTS idx_laps_session
     ON laps(session_key);
@@ -61,16 +76,23 @@ CREATE INDEX IF NOT EXISTS idx_laps_driver
     ON laps(driver_number);
 
 -- 4. Пит-стопы
+-- 4. Пит-стопы
 CREATE TABLE IF NOT EXISTS pit_stops (
     id                  SERIAL PRIMARY KEY,
-    session_key         INTEGER,
-    driver_number       INTEGER,
-    lap_number          INTEGER,
+    session_key         INTEGER NOT NULL,
+    driver_number       INTEGER NOT NULL,
+    lap_number          INTEGER NOT NULL,
     pit_duration        FLOAT,
-    date                TIMESTAMP,
-    created_at          TIMESTAMP DEFAULT NOW()
-);
+    date                TIMESTAMP NOT NULL,
+    created_at          TIMESTAMP DEFAULT NOW(),
 
+    CONSTRAINT uq_pit_stops_event
+        UNIQUE (session_key, driver_number, lap_number, date),
+
+    CONSTRAINT fk_pit_stops_session
+        FOREIGN KEY (session_key)
+        REFERENCES sessions(session_key)
+);
 CREATE INDEX IF NOT EXISTS idx_pit_session
     ON pit_stops(session_key);
 
@@ -78,10 +100,11 @@ CREATE INDEX IF NOT EXISTS idx_pit_driver
     ON pit_stops(driver_number);
 
 -- 5. Погода
+-- 5. Погода
 CREATE TABLE IF NOT EXISTS weather (
     id                  SERIAL PRIMARY KEY,
-    session_key         INTEGER,
-    date                TIMESTAMP,
+    session_key         INTEGER NOT NULL,
+    date                TIMESTAMP NOT NULL,
     air_temperature     FLOAT,
     track_temperature   FLOAT,
     humidity            FLOAT,
@@ -89,20 +112,35 @@ CREATE TABLE IF NOT EXISTS weather (
     wind_speed          FLOAT,
     wind_direction      INTEGER,
     rainfall            BOOLEAN,
-    created_at          TIMESTAMP DEFAULT NOW()
+    created_at          TIMESTAMP DEFAULT NOW(),
+
+    CONSTRAINT uq_weather_session_date
+        UNIQUE (session_key, date),
+
+    CONSTRAINT fk_weather_session
+        FOREIGN KEY (session_key)
+        REFERENCES sessions(session_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_weather_session
     ON weather(session_key);
 
 -- 6. Позиции пилотов
+-- 6. Позиции пилотов
 CREATE TABLE IF NOT EXISTS positions (
     id                  SERIAL PRIMARY KEY,
-    session_key         INTEGER,
-    driver_number       INTEGER,
-    date                TIMESTAMP,
+    session_key         INTEGER NOT NULL,
+    driver_number       INTEGER NOT NULL,
+    date                TIMESTAMP NOT NULL,
     position            INTEGER,
-    created_at          TIMESTAMP DEFAULT NOW()
+    created_at          TIMESTAMP DEFAULT NOW(),
+
+    CONSTRAINT uq_positions_event
+        UNIQUE (session_key, driver_number, date),
+
+    CONSTRAINT fk_positions_session
+        FOREIGN KEY (session_key)
+        REFERENCES sessions(session_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_positions_session

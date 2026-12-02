@@ -1,9 +1,6 @@
--- mart_fastest_laps.sql
 -- Витрина: самые быстрые круги пилотов по трассам
 
-{{ config(
-    materialized='table'
-) }}
+{{ config(materialized='table') }}
 
 WITH race_sessions AS (
 
@@ -12,7 +9,9 @@ WITH race_sessions AS (
         circuit_short_name,
         country_name,
         year
+
     FROM {{ ref('stg_sessions') }}
+
     WHERE session_type = 'Race'
       AND session_name = 'Race'
 
@@ -39,6 +38,7 @@ ranked_laps AS (
                 rs.year
             ORDER BY
                 l.lap_duration ASC,
+                l.session_key ASC,
                 l.lap_number ASC
         ) AS lap_rank
 
@@ -46,6 +46,10 @@ ranked_laps AS (
 
     INNER JOIN race_sessions AS rs
         ON l.session_key = rs.session_key
+
+    WHERE l.lap_duration > 0
+      AND l.lap_duration < 300
+      AND l.is_pit_out_lap IS FALSE
 
 ),
 
@@ -62,7 +66,9 @@ fastest_per_driver AS (
         circuit_short_name,
         country_name,
         year
+
     FROM ranked_laps
+
     WHERE lap_rank = 1
 
 ),
@@ -72,8 +78,8 @@ enriched_laps AS (
     SELECT
         fpd.driver_number,
         d.full_name AS driver_name,
-        d.name_acronym AS name_acronym,
-        d.team_name AS team_name,
+        d.name_acronym,
+        d.team_name,
         fpd.circuit_short_name,
         fpd.country_name,
         fpd.year,
@@ -82,6 +88,7 @@ enriched_laps AS (
         fpd.duration_sector_1,
         fpd.duration_sector_2,
         fpd.duration_sector_3
+
     FROM fastest_per_driver AS fpd
 
     INNER JOIN {{ ref('stg_drivers') }} AS d
@@ -107,13 +114,9 @@ SELECT
     CONCAT(
         FLOOR(fastest_lap_sec / 60)::integer::text,
         ':',
-        LPAD(
-            ROUND(
-                MOD(fastest_lap_sec::numeric, 60),
-                3
-            )::text,
-            6,
-            '0'
+        TO_CHAR(
+            MOD(fastest_lap_sec::numeric, 60),
+            'FM00.000'
         )
     ) AS fastest_lap_fmt,
 

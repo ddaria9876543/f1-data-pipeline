@@ -23,24 +23,17 @@ REQUEST_TIMEOUT_SECONDS = 30
 SUCCESS_REQUEST_DELAY_SECONDS = 3.0
 
 
+
 def fetch(
     endpoint: str,
     params: dict[str, Any] | None = None,
     allow_not_found: bool = False,
 ) -> list[dict[str, Any]]:
-    """
-    Выполняет запрос к OpenF1 API.
+    """Выполняет запрос к OpenF1 API с обработкой ошибок."""
 
-    Использует:
-    - повторные попытки при сетевых и HTTP-ошибках;
-    - увеличенную задержку при ответе 429 Too Many Requests;
-    - экспоненциальную задержку при остальных ошибках;
-    - паузу после успешного запроса;
-    - возможность считать 404 допустимым отсутствием данных.
-    """
     url = f"{BASE_URL}/{endpoint}"
 
-    for attempt in range(MAX_RETRIES):
+    for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = requests.get(
                 url,
@@ -52,10 +45,11 @@ def fetch(
 
             data = response.json()
 
-            if not isinstance(data, list):
+            if not isinstance(data, list) or not all(
+                isinstance(item, dict) for item in data
+            ):
                 raise RuntimeError(
-                    f"GET /{endpoint} вернул неожиданный тип данных: "
-                    f"{type(data).__name__}"
+                    f"GET /{endpoint} вернул некорректную структуру данных"
                 )
 
             logger.info(
@@ -65,10 +59,15 @@ def fetch(
                 params,
             )
 
-            # Пауза между успешными запросами снижает риск ответа 429.
             time.sleep(SUCCESS_REQUEST_DELAY_SECONDS)
 
             return data
+
+        except requests.exceptions.JSONDecodeError as error:
+            raise RuntimeError(
+                f"Некорректный JSON в ответе GET /{endpoint}. "
+                f"Параметры: {params}"
+            ) from error
 
         except requests.exceptions.HTTPError as error:
             status_code = (
@@ -77,61 +76,84 @@ def fetch(
                 else None
             )
 
-            # Для некоторых сессий данных по пит-стопам может не быть.
-            # В этом случае 404 считаем допустимым результатом.
             if status_code == 404 and allow_not_found:
-                logger.info(
-                    "GET /%s → данных нет, параметры: %s",
+                logger.warning(
+                    "GET /%s → данные не найдены (404), параметры: %s",
                     endpoint,
                     params,
                 )
+                time.sleep(SUCCESS_REQUEST_DELAY_SECONDS)
                 return []
 
+            # Повторяем запрос только при временных ошибках.
+            if status_code not in (408, 429, 500, 502, 503, 504):
+                raise RuntimeError(
+                    f"GET /{endpoint}: HTTP {status_code}. "
+                    f"Параметры: {params}"
+                ) from error
+
+            if attempt == MAX_RETRIES:
+                raise RuntimeError(
+                    f"GET /{endpoint}: HTTP {status_code}. "
+                    f"Исчерпаны все попытки. Параметры: {params}"
+                ) from error
+
             if status_code == 429:
-                retry_delay = 15 * (attempt + 1)
+                retry_after = error.response.headers.get("Retry-After", "")
+
+                retry_delay = (
+                    int(retry_after)
+                    if retry_after.isdigit()
+                    else 15 * attempt
+                )
             else:
-                retry_delay = 2**attempt
+                retry_delay = 2 ** (attempt - 1)
 
             logger.warning(
                 "Попытка %s/%s для GET /%s не удалась. "
-                "HTTP-статус: %s. Ошибка: %s. "
-                "Повтор через %s сек.",
-                attempt + 1,
+                "HTTP %s. Повтор через %s сек.",
+                attempt,
                 MAX_RETRIES,
                 endpoint,
                 status_code,
-                error,
                 retry_delay,
             )
 
-            if attempt < MAX_RETRIES - 1:
-                time.sleep(retry_delay)
+            time.sleep(retry_delay)
 
-        except requests.exceptions.RequestException as error:
-            retry_delay = 2**attempt
+        except (
+            requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout,
+        ) as error:
+
+            if attempt == MAX_RETRIES:
+                raise RuntimeError(
+                    f"GET /{endpoint}: ошибка соединения. "
+                    f"Исчерпаны все попытки. Параметры: {params}"
+                ) from error
+
+            retry_delay = 2 ** (attempt - 1)
 
             logger.warning(
                 "Попытка %s/%s для GET /%s не удалась: %s. "
                 "Повтор через %s сек.",
-                attempt + 1,
+                attempt,
                 MAX_RETRIES,
                 endpoint,
                 error,
                 retry_delay,
             )
 
-            if attempt < MAX_RETRIES - 1:
-                time.sleep(retry_delay)
+            time.sleep(retry_delay)
 
-        except ValueError as error:
+        except requests.exceptions.RequestException as error:
             raise RuntimeError(
-                f"Не удалось преобразовать ответ GET /{endpoint} в JSON. "
+                f"Ошибка запроса GET /{endpoint}. "
                 f"Параметры: {params}"
             ) from error
 
     raise RuntimeError(
-        f"Не удалось получить данные из GET /{endpoint} "
-        f"после {MAX_RETRIES} попыток. Параметры: {params}"
+        f"Не удалось получить данные из GET /{endpoint}"
     )
 
 

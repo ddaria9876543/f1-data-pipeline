@@ -73,3 +73,6 @@ Thumbs.db
 # Ruff
 # =========================
 .ruff_cache/
+
+# Database backups
+backups/
